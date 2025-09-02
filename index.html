@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi-Goal Habit Tracker</title>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; margin-top: 20px; }
+    .chart-container {
+      width: 60%; margin: 30px auto; border: 1px solid #ccc; padding: 20px; border-radius: 8px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.05);
+    }
+    button, input {
+      margin: 10px; padding: 8px 16px; font-size: 1em;
+    }
+    h2 { margin-bottom: 10px; }
+    small { display: block; margin-top: 5px; color: #555; }
+  </style>
+</head>
+<body>
+
+  <h1>🎯 Multi-Goal Habit Tracker Dashboard</h1>
+  <p>Track your progress across multiple goals or habits.</p>
+  <p>One day += 1 point, failing a day -= 3 points.</p> 
+  <p>Create a new chart and start tracking your progress!</p>
+  <p><small>Note: This is a simple demo and does not store any data on the server.</small></p>
+
+  <input type="text" id="newChartName" placeholder="Enter goal name">
+  <button onclick="addNewChart()">Create New Goal Chart</button>
+
+  <div id="chartsContainer"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const chartsContainer = document.getElementById('chartsContainer');
+
+    function loadChartsFromStorage() {
+      const chartKeys = JSON.parse(localStorage.getItem('chartKeys')) || [];
+      chartKeys.forEach(name => createChartElement(name));
+    }
+
+    function addNewChart() {
+      const nameInput = document.getElementById("newChartName");
+      const chartName = nameInput.value.trim();
+      if (!chartName || document.getElementById(`${chartName}_wrapper`)) return;
+
+      const chartKeys = JSON.parse(localStorage.getItem('chartKeys')) || [];
+      if (!chartKeys.includes(chartName)) {
+        chartKeys.push(chartName);
+        localStorage.setItem('chartKeys', JSON.stringify(chartKeys));
+      }
+
+      createChartElement(chartName);
+      nameInput.value = '';
+    }
+
+    function createChartElement(chartName) {
+      let points = parseInt(localStorage.getItem(`${chartName}_points`)) || 0;
+      let dayCount = parseInt(localStorage.getItem(`${chartName}_dayCount`)) || 0;
+      let labels = JSON.parse(localStorage.getItem(`${chartName}_labels`)) || [];
+      let dataPoints = JSON.parse(localStorage.getItem(`${chartName}_dataPoints`)) || [];
+      let lastAction = JSON.parse(localStorage.getItem(`${chartName}_lastAction`)) || null;
+      let latestDate = localStorage.getItem(`${chartName}_latestDate`) || 'N/A';
+
+      const wrapper = document.createElement("div");
+      wrapper.className = "chart-container";
+      wrapper.id = `${chartName}_wrapper`;
+      wrapper.innerHTML = `
+        <h2>${chartName}</h2>
+        <div id="${chartName}_display">Points: ${points}</div>
+        <small id="${chartName}_latest">Latest entry: ${latestDate}</small>
+        <button onclick="addPoint('${chartName}')">Add Successful Day</button>
+        <button onclick="subtractPoint('${chartName}')">Mark Failed Day</button>
+        <button onclick="undoLastAction('${chartName}')">↩️ Undo Last Action</button>
+        <button onclick="resetChart('${chartName}')">Reset Progress</button>
+        <button onclick="deleteChart('${chartName}')">🗑️ Delete Chart</button>
+        <canvas id="${chartName}_canvas" width="300" height="150"></canvas>
+      `;
+      chartsContainer.appendChild(wrapper);
+
+      const ctx = document.getElementById(`${chartName}_canvas`).getContext("2d");
+      const chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [{
+            label: 'Progress',
+            data: dataPoints,
+            borderColor: '#008000',
+            tension: 0.3,
+            fill: false
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: { beginAtZero: true }
+          }
+        }
+      });
+
+      window[`${chartName}_data`] = {
+        points,
+        dayCount,
+        labels,
+        dataPoints,
+        chart,
+        lastAction,
+        latestDate
+      };
+      updateDisplay(chartName);
+    }
+
+    function updateDisplay(name) {
+      const { points, latestDate } = window[`${name}_data`];
+      document.getElementById(`${name}_display`).innerText = `Points: ${points}`;
+      document.getElementById(`${name}_latest`).innerText = `Latest entry: ${latestDate || 'N/A'}`;
+    }
+
+    function saveData(name) {
+      const { points, dayCount, labels, dataPoints, lastAction, latestDate } = window[`${name}_data`];
+      localStorage.setItem(`${name}_points`, points);
+      localStorage.setItem(`${name}_dayCount`, dayCount);
+      localStorage.setItem(`${name}_labels`, JSON.stringify(labels));
+      localStorage.setItem(`${name}_dataPoints`, JSON.stringify(dataPoints));
+      localStorage.setItem(`${name}_lastAction`, JSON.stringify(lastAction));
+      localStorage.setItem(`${name}_latestDate`, latestDate || '');
+    }
+
+    function updateChart(name) {
+      const data = window[`${name}_data`];
+      data.chart.data.labels = data.labels;
+      data.chart.data.datasets[0].data = data.dataPoints;
+      data.chart.update();
+      updateDisplay(name);
+      saveData(name);
+    }
+
+    function addPoint(name) {
+      const data = window[`${name}_data`];
+      data.points += 1;
+      data.dayCount++;
+      data.labels.push(`Day ${data.dayCount}`);
+      data.dataPoints.push(data.points);
+      data.lastAction = { type: 'add', value: 1 };
+      data.latestDate = new Date().toLocaleString();
+      updateChart(name);
+    }
+
+    function subtractPoint(name) {
+      const data = window[`${name}_data`];
+      const deducted = Math.min(3, data.points);
+      data.points -= deducted;
+      data.dayCount++;
+      data.labels.push(`Day ${data.dayCount}`);
+      data.dataPoints.push(data.points);
+      data.lastAction = { type: 'subtract', value: deducted };
+      data.latestDate = new Date().toLocaleString();
+      updateChart(name);
+    }
+
+    function undoLastAction(name) {
+      const data = window[`${name}_data`];
+      if (!data.lastAction || data.dayCount === 0) return;
+
+      data.labels.pop();
+      data.dataPoints.pop();
+      data.dayCount--;
+
+      if (data.lastAction.type === 'add') {
+        data.points -= data.lastAction.value;
+      } else if (data.lastAction.type === 'subtract') {
+        data.points += data.lastAction.value;
+      }
+
+      data.lastAction = null;
+      data.latestDate = data.labels.length > 0 ? new Date().toLocaleString() : '';
+      updateChart(name);
+    }
+
+    function resetChart(name) {
+      const data = window[`${name}_data`];
+      data.points = 0;
+      data.dayCount = 0;
+      data.labels = [];
+      data.dataPoints = [];
+      data.lastAction = null;
+      data.latestDate = '';
+      updateChart(name);
+    }
+
+    function deleteChart(name) {
+      localStorage.removeItem(`${name}_points`);
+      localStorage.removeItem(`${name}_dayCount`);
+      localStorage.removeItem(`${name}_labels`);
+      localStorage.removeItem(`${name}_dataPoints`);
+      localStorage.removeItem(`${name}_lastAction`);
+      localStorage.removeItem(`${name}_latestDate`);
+
+      const chartKeys = JSON.parse(localStorage.getItem('chartKeys')) || [];
+      const updatedKeys = chartKeys.filter(k => k !== name);
+      localStorage.setItem('chartKeys', JSON.stringify(updatedKeys));
+
+      const wrapper = document.getElementById(`${name}_wrapper`);
+      if (wrapper) chartsContainer.removeChild(wrapper);
+
+      delete window[`${name}_data`];
+    }
+
+    loadChartsFromStorage();
+  </script>
+
+</body>
+</html>
